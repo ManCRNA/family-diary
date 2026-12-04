@@ -84,7 +84,7 @@ select{min-height:44px}
 </head>
 <body>
 <header>
-  <div class="bar"><h1>💩 Poo Diary</h1><select id="who" aria-label="Person" style="font:inherit;padding:6px 8px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px"></select><button id="ppl">People</button></div>
+  <div class="bar"><h1>💩 Poo Diary</h1><select id="who" aria-label="Person" style="font:inherit;padding:6px 8px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px"></select><button id="ppl">People</button><button id="sync">☁ Sync</button></div>
   <div class="bar">
     <button id="prev" aria-label="Previous year">◀</button>
     <span class="year" id="year"></span>
@@ -103,6 +103,14 @@ select{min-height:44px}
 <div id="mnav"><button id="mprev" aria-label="Previous month">‹</button><span id="mname"></span><button id="mnext" aria-label="Next month">›</button></div>
 <main id="months"></main>
 
+<dialog id="ydlg">
+  <div class="top"><h3>Sync between phones</h3><button id="yclose">Close</button></div>
+  <p style="margin:0 0 10px"><b>Sync is optional.</b> This app works completely offline, and nothing leaves your device unless you turn sync on. You can always keep your logs private and use <b>Export backup</b> or the <b>Email</b> button in Share summary instead.</p>
+  <p style="margin:0 0 10px">If you turn sync on, your log is saved in a hidden, app-only folder in <b>your own Google Drive</b>. It is not sent to the app’s creator or anyone else, it is never sold, and it is never used for ads or data collection. Every phone that should share the diary must sign in with the <b>same Google account</b>.</p>
+  <p id="ystat" class="empty"></p>
+  <div class="row" style="flex-wrap:wrap"><button class="primary" id="yconn">Connect Google Drive</button><button id="yoff">Turn off sync on this phone</button><button id="ydel">Delete cloud copy</button></div>
+  <p class="empty" style="margin-top:12px">Colors are not synced. Turning sync off keeps all data on this phone. <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a></p>
+</dialog>
 <dialog id="cfdlg"><p id="cfmsg" style="margin:0 0 14px;font-size:16px"></p><div class="row" style="justify-content:flex-end"><button id="cfno" type="button">Cancel</button><button id="cfyes" type="button" class="primary">OK</button></div></dialog>
 <dialog id="dlg">
   <div class="top"><h3 id="dtitle"></h3><button id="close">Close</button></div>
@@ -168,12 +176,12 @@ if(!db||!db.people){
   const id="p"+Math.random().toString(36).slice(2,8);
   db={people:[{id,name:"Person 1"}],cur:id,data:{[id]:d},meds:{[id]:m}};
 }
-function migrate(){for(const p in db.data)for(const k in db.data[p])(db.data[p][k]||[]).forEach(e=>{e.type=ar(e.type);e.size=ar(e.size)});db.colors=db.colors||{}}
+function migrate(){for(const p in db.data)for(const k in db.data[p])(db.data[p][k]||[]).forEach(e=>{e.type=ar(e.type);e.size=ar(e.size)});db.colors=db.colors||{};db.del=db.del||{}}
 migrate();
 function useP(){data=db.data[db.cur]=db.data[db.cur]||{};meds=db.meds[db.cur]=db.meds[db.cur]||{}}
 useP();
 
-function save(){try{localStorage.setItem(KEY+"-db",JSON.stringify(db))}catch(e){$("msg").textContent="Could not save in this browser."}}
+function save(){try{localStorage.setItem(KEY+"-db",JSON.stringify(db))}catch(e){$("msg").textContent="Could not save in this browser."}try{schedSync()}catch(e){}}
 const $=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(2,"0");
 const ymd=(y,m,d)=>`${y}-${pad(m+1)}-${pad(d)}`;
@@ -231,6 +239,7 @@ function list(){
   $("list").querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
     if(!await askConfirm("Delete this entry?"))return;
     if(editId===b.dataset.del){editId=null;setEditUI();$("note").value=""}
+    db.del["e:"+b.dataset.del]=Date.now();
     data[sel]=data[sel].filter(e=>e.id!==b.dataset.del);
     if(!data[sel].length)delete data[sel];
     save();list();render();
@@ -245,17 +254,17 @@ $("add").onclick=()=>{
   if(!pick.type.length){$("msg").textContent="Pick at least one consistency.";return}
   if(editId){
     const e=(data[sel]||[]).find(x=>x.id===editId);
-    if(e){e.time=$("time").value;e.type=[...pick.type];e.size=[...pick.size];e.where=pick.where;e.note=$("note").value.trim()}
+    if(e){e.time=$("time").value;e.type=[...pick.type];e.size=[...pick.size];e.where=pick.where;e.note=$("note").value.trim();e.u=Date.now()}
     editId=null;setEditUI();save();list();render();$("note").value="";$("msg").textContent="Changes saved ✓";return;
   }
-  (data[sel]=data[sel]||[]).push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),time:$("time").value,type:[...pick.type],size:[...pick.size],where:pick.where,note:$("note").value.trim()});
+  (data[sel]=data[sel]||[]).push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),time:$("time").value,type:[...pick.type],size:[...pick.size],where:pick.where,note:$("note").value.trim(),u:Date.now()});
   save();list();render();$("note").value="";$("msg").textContent="Added ✓";
 };
 function setEditUI(){$("add").textContent=editId?"Save changes":"Add entry";$("cancelEdit").hidden=!editId}
 $("cancelEdit").onclick=()=>{editId=null;setEditUI();$("note").value="";$("msg").textContent="";list()};
 function saveMeds(){
   const on=$("mira").checked,o={bran:$("bran").checked,mira:on?Number(pick.caps):0,prunes:$("prunes").checked,mom:$("mom").checked};
-  if(o.bran||o.mira||o.prunes||o.mom)meds[sel]=o;else delete meds[sel];
+  o.u=Date.now();meds[sel]=o;
   $("o-caps").hidden=!on;save();render();
 }
 $("bran").onchange=saveMeds;$("prunes").onchange=saveMeds;$("mom").onchange=saveMeds;$("mira").onchange=saveMeds;
@@ -322,11 +331,11 @@ const pname=()=>(db.people.find(p=>p.id===db.cur)||{}).name||"";
 function fillWho(){$("who").innerHTML=db.people.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("");$("who").value=db.cur}
 function pList(){
   $("plist").innerHTML=db.people.map(p=>`<div class="entry"><input type="text" style="flex:1" data-rn="${p.id}" value="${esc(p.name)}">${db.people.length>1?`<button data-rm="${p.id}">Delete</button>`:""}</div>`).join("");
-  $("plist").querySelectorAll("[data-rn]").forEach(i=>i.onchange=()=>{const p=db.people.find(x=>x.id===i.dataset.rn);p.name=i.value.trim()||p.name;i.value=p.name;save();fillWho()});
+  $("plist").querySelectorAll("[data-rn]").forEach(i=>i.onchange=()=>{const p=db.people.find(x=>x.id===i.dataset.rn);p.name=i.value.trim()||p.name;p.u=Date.now();i.value=p.name;save();fillWho()});
   $("plist").querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{
     const id=b.dataset.rm,p=db.people.find(x=>x.id===id);
     if(!await askConfirm(`Delete ${p.name} and ALL of their entries? This cannot be undone.`))return;
-    db.people=db.people.filter(x=>x.id!==id);delete db.data[id];delete db.meds[id];
+    db.del["p:"+id]=Date.now();db.people=db.people.filter(x=>x.id!==id);delete db.data[id];delete db.meds[id];
     if(db.cur===id){db.cur=db.people[0].id;useP();applyColors()}
     save();fillWho();pList();render();
   });
@@ -336,20 +345,39 @@ $("pclose").onclick=()=>$("pdlg").close();
 $("padd").onclick=()=>{
   const n=$("pnew").value.trim();if(!n)return;
   const id="p"+Math.random().toString(36).slice(2,8);
-  db.people.push({id,name:n});db.data[id]={};db.meds[id]={};db.cur=id;useP();
+  db.people.push({id,name:n,u:Date.now()});db.data[id]={};db.meds[id]={};db.cur=id;useP();
   $("pnew").value="";save();fillWho();pList();render();
 };
 $("who").onchange=()=>{db.cur=$("who").value;useP();save();applyColors();render()};
-function mergeDb(o){
-  for(const p of o.people||[]){
-    if(!db.people.some(x=>x.id===p.id))db.people.push({id:p.id,name:p.name});
+function mergeSync(o){
+  db.del=db.del||{};
+  for(const k in (o.del||{}))db.del[k]=Math.max(db.del[k]||0,o.del[k]);
+  const rp=o.people||[],rids=new Set(rp.map(p=>p.id));
+  if(rp.length)db.people=db.people.filter(p=>rids.has(p.id)||p.u||p.name!=="Person 1"||Object.keys(db.data[p.id]||{}).length||Object.keys(db.meds[p.id]||{}).length);
+  for(const p of rp){
+    if(db.del["p:"+p.id])continue;
+    const l=db.people.find(x=>x.id===p.id);
+    if(!l)db.people.push({id:p.id,name:p.name,u:p.u||0});
+    else if((p.u||0)>(l.u||0)){l.name=p.name;l.u=p.u}
+  }
+  db.people=db.people.filter(p=>!db.del["p:"+p.id]);
+  for(const id of Object.keys(db.data))if(!db.people.some(p=>p.id===id))delete db.data[id];
+  for(const id of Object.keys(db.meds))if(!db.people.some(p=>p.id===id))delete db.meds[id];
+  if(!db.people.length){const id="p"+Math.random().toString(36).slice(2,8);db.people.push({id,name:"Person 1"})}
+  if(!db.people.some(p=>p.id===db.cur))db.cur=db.people[0].id;
+  for(const p of db.people){
     const d=db.data[p.id]=db.data[p.id]||{},m=db.meds[p.id]=db.meds[p.id]||{};
     const sd=(o.data||{})[p.id]||{},sm=(o.meds||{})[p.id]||{};
-    for(const k in sd){const have=new Set((d[k]||[]).map(x=>x.id));sd[k].forEach(x=>{if(!have.has(x.id))(d[k]=d[k]||[]).push(x)})}
-    for(const k in sm)if(!m[k])m[k]=sm[k];
+    for(const k in sd)for(const r of sd[k]){
+      const list=d[k]=d[k]||[],l=list.find(x=>x.id===r.id);
+      if(!l)list.push(r);else if((r.u||0)>(l.u||0))Object.assign(l,r);
+    }
+    for(const k in d){d[k]=d[k].filter(e=>!db.del["e:"+e.id]);if(!d[k].length)delete d[k]}
+    for(const k in sm)if(!m[k]||(sm[k].u||0)>(m[k].u||0))m[k]=sm[k];
   }
   migrate();
 }
+function mergeDb(o){mergeSync(o)}
 const PRE=["#faf8f5","#ffffff","#eeeeee","#fde2e4","#ffd6e0","#fbe0c8","#fff3bf","#e3f1d9","#c9e8bd","#d4f1ef","#d6e6f7","#c5d3f2","#e5dbf5","#f0d9f0","#e9dccb","#2b2d42","#1d3b2f","#3a2e39"];
 const SEAS=["#dbe9f6","#dbe9f6","#e0f1dc","#e0f1dc","#e0f1dc","#fdf1c9","#fdf1c9","#fdf1c9","#f8dfc4","#f8dfc4","#f8dfc4","#dbe9f6"];
 const cfg=()=>db.colors[db.cur]||null;
@@ -380,6 +408,108 @@ $("file").onchange=async e=>{
   e.target.value="";
 };
 render();
+
+/* ---------- Google Drive sync (optional) ---------- */
+const GCID="1008871456809-nkm4avqsmibhl13ob04is3qde3u41mkm.apps.googleusercontent.com";
+const GORIGIN="https://mancrna.github.io",GREDIR=GORIGIN+"/family-diary/";
+const GSCOPE="https://www.googleapis.com/auth/drive.appdata",SKEY="bm-tracker-sync",FNAME="family-diary-sync.json";
+let sy={on:false,last:0,tok:"",exp:0};
+try{sy=Object.assign(sy,JSON.parse(localStorage.getItem(SKEY)||"{}"))}catch(e){}
+const ssave=()=>{try{localStorage.setItem(SKEY,JSON.stringify(sy))}catch(e){}};
+const tokOk=()=>!!sy.tok&&Date.now()<sy.exp;
+const canSync=location.origin===GORIGIN;
+let syncing=false,stimer=null;
+function sstat(t){$("ystat").textContent=t}
+function updSync(){
+  $("sync").textContent=!sy.on?"☁ Sync":tokOk()?"☁ Synced":"☁ Reconnect";
+  $("yconn").textContent=!sy.on?"Connect Google Drive":tokOk()?"Sync now":"Sign in to Google again";
+  $("yoff").hidden=!sy.on;$("ydel").hidden=!sy.on;
+}
+function openSync(){
+  updSync();
+  sstat(!canSync?"Sync only works from the installed web app.":!sy.on?"Sync is off.":(tokOk()?"Connected.":"Signed out. Tap the button to sign in again.")+(sy.last?" Last synced "+new Date(sy.last).toLocaleString()+".":""));
+  if(!$("ydlg").open)$("ydlg").showModal();
+}
+function gAuth(){
+  save();
+  const st=Math.random().toString(36).slice(2);
+  try{localStorage.setItem(SKEY+"-st",st)}catch(e){}
+  location.href="https://accounts.google.com/o/oauth2/v2/auth?"+new URLSearchParams({client_id:GCID,redirect_uri:GREDIR,response_type:"token",scope:GSCOPE,state:st,include_granted_scopes:"true"});
+}
+function gReturn(){
+  const h=location.hash;if(!h||h.length<2)return null;
+  const p=new URLSearchParams(h.slice(1));
+  if(!p.get("access_token")&&!p.get("error"))return null;
+  history.replaceState(null,"",location.pathname+location.search);
+  if(p.get("error"))return {err:p.get("error")};
+  let want=null;try{want=localStorage.getItem(SKEY+"-st")}catch(e){}
+  if(want&&p.get("state")&&p.get("state")!==want)return {err:"state_mismatch"};
+  sy.tok=p.get("access_token");sy.exp=Date.now()+(Number(p.get("expires_in")||3600)-120)*1000;sy.on=true;ssave();
+  return {ok:1};
+}
+async function gfetch(url,opt){
+  opt=opt||{};
+  const r=await fetch(url,Object.assign({},opt,{headers:Object.assign({Authorization:"Bearer "+sy.tok},opt.headers||{})}));
+  if(r.status===401){sy.tok="";sy.exp=0;ssave();throw new Error("auth")}
+  if(!r.ok)throw new Error("drive "+r.status);
+  return r;
+}
+async function findFile(){
+  const r=await gfetch("https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=createdTime&fields=files(id)&q="+encodeURIComponent("name='"+FNAME+"'"));
+  const j=await r.json();return j.files&&j.files[0]?j.files[0].id:null;
+}
+async function putFile(id,body){
+  if(id){await gfetch("https://www.googleapis.com/upload/drive/v3/files/"+id+"?uploadType=media",{method:"PATCH",headers:{"Content-Type":"application/json"},body});return id}
+  const b="pdb"+Math.random().toString(36).slice(2);
+  const mp="--"+b+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+JSON.stringify({name:FNAME,parents:["appDataFolder"]})+"\r\n--"+b+"\r\nContent-Type: application/json\r\n\r\n"+body+"\r\n--"+b+"--";
+  const r=await gfetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",{method:"POST",headers:{"Content-Type":"multipart/related; boundary="+b},body:mp});
+  return (await r.json()).id;
+}
+const payload=()=>JSON.stringify({v:3,db:{people:db.people,data:db.data,meds:db.meds,del:db.del}});
+async function syncNow(){
+  if(syncing||!sy.on||!tokOk())return;
+  syncing=true;sstat("Syncing…");
+  try{
+    const id=await findFile();
+    let txt=null;
+    if(id){
+      txt=await (await gfetch("https://www.googleapis.com/drive/v3/files/"+id+"?alt=media")).text();
+      let j=null;try{j=JSON.parse(txt)}catch(e){}
+      if(j&&j.db){mergeSync(j.db);useP();fillWho();save();applyColors();render();if($("dlg").open)list()}
+    }
+    const mine=payload();
+    if(mine!==txt)await putFile(id,mine);
+    sy.last=Date.now();ssave();sstat("Synced "+new Date(sy.last).toLocaleTimeString()+".");
+  }catch(e){
+    sstat(e.message==="auth"?"Signed out. Tap Sync to sign in again.":"Could not sync (offline?). Your data is safe on this phone.");
+  }
+  syncing=false;updSync();
+}
+function schedSync(){
+  if(syncing||!sy.on||!tokOk())return;
+  clearTimeout(stimer);stimer=setTimeout(syncNow,4000);
+}
+$("sync").onclick=openSync;
+$("yclose").onclick=()=>$("ydlg").close();
+$("yconn").onclick=()=>{
+  if(!canSync){sstat("Sync only works from the installed web app.");return}
+  if(sy.on&&tokOk())syncNow();else gAuth();
+};
+$("yoff").onclick=()=>{sy.on=false;sy.tok="";sy.exp=0;ssave();updSync();sstat("Sync is off. Your data stays on this phone.")};
+$("ydel").onclick=async()=>{
+  if(!tokOk()){sstat("Sign in first (tap the button above), then try again.");return}
+  if(!await askConfirm("Delete the synced copy from your Google Drive? Data on your phones is not affected.","Delete copy"))return;
+  try{const id=await findFile();if(id)await gfetch("https://www.googleapis.com/drive/v3/files/"+id,{method:"DELETE"});sstat("Cloud copy deleted.")}catch(e){sstat("Could not delete the cloud copy.")}
+};
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&sy.on&&tokOk()&&Date.now()-sy.last>30000)syncNow()});
+if(!canSync)$("sync").hidden=true;
+else{
+  const gr=gReturn();
+  updSync();
+  if(gr&&gr.ok){openSync();syncNow()}
+  else if(gr&&gr.err){openSync();sstat("Google sign-in did not complete ("+gr.err+").")}
+  else if(sy.on&&tokOk())syncNow();
+}
 if(location.protocol.startsWith("http")){
   if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
